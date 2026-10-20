@@ -13,8 +13,6 @@ MADS = Namespace('http://www.loc.gov/mads/rdf/v1#')
 namespaces = {'atom': 'http://www.w3.org/2005/Atom'}
 
 def query_lc_name(term, subfield):
-    #attempt to fix UTF-8 encoding issues
-    term = fix(term)
     
     escaped = urllib.parse.quote(term)
     url = f"https://id.loc.gov/authorities/label/{escaped}"
@@ -47,14 +45,14 @@ def query_lc_name(term, subfield):
         print("Not found:", term)
         
         if subfield == "a":
-            concept = search_lc(term=term, subfield=subfield, scheme='lcsh_lcnaf', rdftype='rdftype:Topic OR rdftype:Name OR rdftype:Geographic', subdivision="-memberOf:http://id.loc.gov/authorities/subjects/collection_GeographicSubdivisions")
+            concept = search_lc(term=term, subfield=subfield, scheme='lcsh_lcnaf', rdftype='rdftype:Topic OR rdftype:Geographic', subdivision="-memberOf:http://id.loc.gov/authorities/subjects/collection_GeographicSubdivisions")
         elif subfield == "v":
             concept = search_lc(term=term, subfield=subfield, scheme='lcsh', rdftype='rdftype:GenreForm', subdivision=None)
         elif subfield == "x" or subfield == "y":
             concept = search_lc(term=term, subfield=subfield, scheme='lcsh', rdftype='rdftype:Topic', subdivision="memberOf:http://id.loc.gov/authorities/subjects/collection_Subdivisions")
         elif subfield == "z":
             concept = search_lc(term=term, subfield=subfield, scheme='lcnaf', rdftype='rdftype:Geographic', subdivision="memberOf:http://id.loc.gov/authorities/subjects/collection_GeographicSubdivisions")
-        else:
+        else:            
             concept = search_lc(term=term, subfield=subfield, scheme='lcsh', rdftype='rdftype:Topic', subdivision=None)
             
         if concept is not None:
@@ -184,8 +182,72 @@ def fix(s):
     s = s.replace('\u00cc\u00a7', '\u0327')                                # combining cedilla
     return unicodedata.normalize("NFC", s)
 
-def parse_tag(row):
-    print("Testing", row["Catalog Id / Virgo link"])
+def parse_tag(row, subjects):
+    value = row["Tag value"].replace("|?UNAUTHORIZED", "")
+                
+    #strip trailing period, if applicable
+    if value[-1] == ".":
+        value = value[0:-1]                    
+    
+    topics = value.split("|")
+    topics = [x for x in topics if x.strip()]
+    
+    #evaluate the position of the subject term within the string
+    position = 0
+    for term in topics:
+        #extract the subfield code, which informs the LC API lookup
+        if position == 0:
+            if term[0] == "6":
+                subfield = "6"
+                term = term[1:]
+            else:
+                subfield = "a"
+        else:
+            subfield = term[0]
+            term = term[1:]                   
+        
+        #attempt to fix UTF-8 encoding issues
+        term = fix(term) 
+        
+        #insert other simple fixes here
+        term = term.replace("N. Y.", "N.Y.")
+        
+        #certain subfields are not looked up; only reinserted
+        if subfield == "1" or subfield == "2" or subfield == "6":
+            row[f"{subfield}_label"] = term
+        else:
+            #perform lookup for the term
+            if term not in subjects:
+                concept = query_lc_name(term, subfield)
+                
+                subjects[term] = concept
+                
+                if f"{subfield}_label" in row:
+                    row[f"{subfield}_label"] = row[f"{subfield}_label"] + "|" + concept["prefLabel"] if len(concept["prefLabel"]) > 0 else term
+                    row[f"{subfield}_uri"] = row[f"{subfield}_uri"] + "|" + concept["uri"]
+                else:
+                    row[f"{subfield}_label"] = concept["prefLabel"] if len(concept["prefLabel"]) > 0 else term
+                    row[f"{subfield}_uri"] = concept["uri"]
+                
+                if subfield == "a":
+                    row["geo"] = concept["geo"]
+                #create a space between HTTP requests    
+                time.sleep(1)
+            else:
+                #fetch term's prefLabel and uri from subjects dict
+                if f"{subfield}_label" in row:
+                    row[f"{subfield}_label"] = row[f"{subfield}_label"] + "|" + subjects[term]["prefLabel"] if len(subjects[term]["prefLabel"]) > 0 else fix(term)
+                    row[f"{subfield}_uri"] = row[f"{subfield}_uri"] + "|" + subjects[term]["uri"]
+                else:
+                    row[f"{subfield}_label"] = subjects[term]["prefLabel"] if len(subjects[term]["prefLabel"]) > 0 else fix(term)
+                    row[f"{subfield}_uri"] = subjects[term]["uri"]
+                
+                if subfield == "a":
+                    row["geo"] = subjects[term]["geo"]
+        
+        position += 1
+        
+    return row
 
 def main():
     output = []
@@ -193,79 +255,61 @@ def main():
     count = 0
     
     parser = argparse.ArgumentParser()
-    parser.add_argument("-c", "--ckey", help="Integer ckey")
+    parser.add_argument("-c", "--ckey", help="Test output on single ckey (integer)")
+    parser.add_argument("-t", "--total", help="Specify number of records to process (test)")
     args = parser.parse_args()
     
     with open('all unauthorized 651.csv', newline='', encoding="utf-8") as csvfile:
-        reader = list(csv.DictReader(csvfile))
-        id = ""
+        reader = list(csv.DictReader(csvfile))        
         
         if args.ckey:
             for row in reader:
                 if row["Catalog Id / Virgo link"] == args.ckey:
-                    return parse_tag(row)
+                    new_row = parse_tag(row, subjects)
+                    output.append(new_row)
+                    
         else:
-            total = len(reader)
+            id = ""
             
-            while count < total:
-                row = reader[count]
-                print(f"{count + 1} of {total}")
-                value = row["Tag value"].replace("|?UNAUTHORIZED", "")
-                
-                #strip trailing period, if applicable
-                if value[-1] == ".":
-                    value = value[0:-1]                    
-                
-                topics = value.split("|")
-                
-                #either resert or insert missing ckey from previous row
-                if len(row["Catalog Id / Virgo link"]) > 0:
-                    id = row["Catalog Id / Virgo link"]
-                else:
-                    row["Catalog Id / Virgo link"] = id
-                
-                #evaluate the position of the subject term within the string
-                position = 0
-                for term in topics:
-                    #extract the subfield code, which informs the LC API lookup
-                    if position == 0:
-                        subfield = "a"
+            try:
+                int(args.total)
+                total = int(args.total)     
+                while count < total:
+                    print(f"{count + 1} of {total}")
+                    row = reader[count]
+                    #either resert or insert missing ckey from previous row
+                    if len(row["Catalog Id / Virgo link"]) > 0:
+                        id = row["Catalog Id / Virgo link"]
                     else:
-                        subfield = term[0]
-                        term = term[1:]                   
+                        row["Catalog Id / Virgo link"] = id
                     
-                    #perform lookup for the term
-                    if term not in subjects:
-                        concept = query_lc_name(term, subfield)
-                        
-                        subjects[term] = concept
-                        row[f"{subfield}_label"] = concept["prefLabel"] if len(concept["prefLabel"]) > 0 else term
-                        row[f"{subfield}_uri"] = concept["uri"]
-                        
-                        if subfield == "a":
-                            row["geo"] = concept["geo"]
-                        #create a space between HTTP requests    
-                        time.sleep(1)
+                    new_row = parse_tag(row, subjects)
+                     
+                    #end for loop; append row into output list        
+                    output.append(new_row)
+                    #increase row count    
+                    count += 1           
+            except:
+                total = len(reader) 
+                while count < total:
+                    print(f"{count + 1} of {total}")
+                    row = reader[count]
+                    #either resert or insert missing ckey from previous row
+                    if len(row["Catalog Id / Virgo link"]) > 0:
+                        id = row["Catalog Id / Virgo link"]
                     else:
-                        #fetch term's prefLabel and uri from subjects dict
-                        row[f"{subfield}_label"] = subjects[term]["prefLabel"] if len(subjects[term]["prefLabel"]) > 0 else term
-                        row[f"{subfield}_uri"] = subjects[term]["uri"]
-                        
-                        if subfield == "a":
-                            row["geo"] = subjects[term]["geo"]
+                        row["Catalog Id / Virgo link"] = id
                     
-                    position += 1
-                 
-                #end for loop; append row into output list        
-                output.append(row)
-                #increase row count    
-                count += 1
-                    
+                    new_row = parse_tag(row, subjects)
+                     
+                    #end for loop; append row into output list        
+                    output.append(new_row)
+                    #increase row count    
+                    count += 1
+                
     
-    
-    
-    with open('new.csv', 'w', newline='') as csvfile:
-        fieldnames = ["Catalog Id / Virgo link", "Title Control No.", "Tag Number", "Ind1", "Ind2", "Tag value", "geo", "a_label", "a_uri", "b_label", "b_uri", "e_label", "e_uri", "g_label", "g_uri", "v_label", "v_uri", "x_label", "x_uri", "y_label", "y_uri", "z_label", "z_uri"]
+    with open('new.csv', 'w', newline='', encoding="utf-8") as csvfile:
+        fieldnames = ["Catalog Id / Virgo link", "Title Control No.", "Tag Number", "Ind1", "Ind2", "Tag value", "geo", "a_label", "a_uri", "b_label", "b_uri", "e_label", "e_uri", "g_label", "g_uri", "v_label", "v_uri", "x_label", "x_uri", "y_label", "y_uri", "z_label", "z_uri", "1_label", "2_label", "6_label"]
         writer = csv.DictWriter(csvfile, fieldnames=fieldnames)
         writer.writeheader()
         for row in output:
