@@ -99,72 +99,84 @@ def search_lc (term, subfield, scheme, rdftype, subdivision):
 def get_rdf(term, uri, prefLabel, subfield):
     print(f"Querying {uri} in LC")
     
-    g = Graph()
-    g.parse(uri + ".rdf")
     
-    concept = {"uri": uri, "prefLabel": prefLabel}
+    headers = {"User-Agent": "EntityNormalization/UVALibrary"}
+    response = requests.get(f"{uri}.rdf", headers=headers)
     
-    entity = URIRef(uri)
-    
-    if ((entity, RDF.type, MADS.Geographic ) in g) == True:
-        concept["geo"] = "true"
+    if response.status_code == 200:
         
-        #look for replacement URIs
-        if g.value(entity, MADS.hasLaterEstablishedForm):
-            uri = str(g.value(entity, MADS.hasLaterEstablishedForm))
-            prefLabel = str(g.value(entity, MADS.hasLaterEstablishedForm / MADS.authoritativeLabel))
-            print(f"{term} has later established form of {prefLabel}")
-            concept["uri"] = uri
-            concept["prefLabel"] = prefLabel
-        elif g.value(entity, MADS.useInstead):
-            uri = str(g.value(entity, MADS.useInstead))
-            prefLabel = str(g.value(entity, MADS.useInstead / MADS.authoritativeLabel))
-            print(f"{term} has been replaced with {prefLabel}")
-            concept["uri"] = uri
-            concept["prefLabel"] = prefLabel
-        elif g.objects(entity, MADS.editorialNote):
-            notes = g.objects(entity, MADS.editorialNote)
+        g = Graph()
+        g.parse(data=response.text, format="application/rdf+xml")
+        
+        concept = {"uri": uri, "prefLabel": prefLabel}
+        
+        entity = URIRef(uri)
+        
+        if ((entity, RDF.type, MADS.Geographic ) in g) == True:
+            concept["geo"] = "true"
             
-            #parse new name from editorial note
-            for note in notes:
-                if "SUBJECT USAGE" in note:
-                    p = re.compile(".*Works about this place are entered under (.*)\\.]")
-                    result = p.search(note)
-                    if result is not None:
-                        term = result.group(1)
-                        print(f"Extracted {term} from editorial note")
-                        return query_lc_name(term, subfield)
+            #look for replacement URIs
+            if g.value(entity, MADS.hasLaterEstablishedForm):
+                uri = str(g.value(entity, MADS.hasLaterEstablishedForm))
+                prefLabel = str(g.value(entity, MADS.hasLaterEstablishedForm / MADS.authoritativeLabel))
+                print(f"{term} has later established form of {prefLabel}")
+                concept["uri"] = uri
+                concept["prefLabel"] = prefLabel
+            elif g.value(entity, MADS.useInstead):
+                uri = str(g.value(entity, MADS.useInstead))
+                prefLabel = str(g.value(entity, MADS.useInstead / MADS.authoritativeLabel))
+                print(f"{term} has been replaced with {prefLabel}")
+                concept["uri"] = uri
+                concept["prefLabel"] = prefLabel
+            elif g.objects(entity, MADS.editorialNote):
+                notes = g.objects(entity, MADS.editorialNote)
+                
+                #parse new name from editorial note
+                for note in notes:
+                    if "SUBJECT USAGE" in note:
+                        p = re.compile(".*Works about this place are entered under (.*)\\.]")
+                        result = p.search(note)
+                        if result is not None:
+                            term = result.group(1)
+                            print(f"Extracted {term} from editorial note")
+                            return query_lc_name(term, subfield)
+        
+        else:
+            concept["geo"] = "false"
+            
+            #look for replacement URIs
+            if g.value(entity, MADS.hasLaterEstablishedForm):
+                uri = str(g.value(entity, MADS.hasLaterEstablishedForm))
+                prefLabel = str(g.value(entity, MADS.hasLaterEstablishedForm / MADS.authoritativeLabel))
+                print(f"{term} has later established form of {prefLabel}")
+                concept["uri"] = uri
+                concept["prefLabel"] = prefLabel
+            elif g.value(entity, MADS.useInstead):
+                uri = str(g.value(entity, MADS.useInstead))
+                prefLabel = str(g.value(entity, MADS.useInstead / MADS.authoritativeLabel))
+                print(f"{term} has been replaced with {prefLabel}")
+                concept["uri"] = uri
+                concept["prefLabel"] = prefLabel
+            elif g.objects(entity, MADS.editorialNote):
+                notes = g.objects(entity, MADS.editorialNote)
+                
+                #parse new name from editorial note
+                for note in notes:
+                    if "SUBJECT USAGE" in note:
+                        p = re.compile(".*Works about this place are entered under (.*)\\.]")
+                        result = p.search(note)
+                        if result is not None:                    
+                            term = result.group(1)
+                            print(f"Extracted {term} from editorial note")
+                            return query_lc_name(term, subfield)
+    
+        return concept
+        
     
     else:
-        concept["geo"] = "false"
-        
-        #look for replacement URIs
-        if g.value(entity, MADS.hasLaterEstablishedForm):
-            uri = str(g.value(entity, MADS.hasLaterEstablishedForm))
-            prefLabel = str(g.value(entity, MADS.hasLaterEstablishedForm / MADS.authoritativeLabel))
-            print(f"{term} has later established form of {prefLabel}")
-            concept["uri"] = uri
-            concept["prefLabel"] = prefLabel
-        elif g.value(entity, MADS.useInstead):
-            uri = str(g.value(entity, MADS.useInstead))
-            prefLabel = str(g.value(entity, MADS.useInstead / MADS.authoritativeLabel))
-            print(f"{term} has been replaced with {prefLabel}")
-            concept["uri"] = uri
-            concept["prefLabel"] = prefLabel
-        elif g.objects(entity, MADS.editorialNote):
-            notes = g.objects(entity, MADS.editorialNote)
-            
-            #parse new name from editorial note
-            for note in notes:
-                if "SUBJECT USAGE" in note:
-                    p = re.compile(".*Works about this place are entered under (.*)\\.]")
-                    result = p.search(note)
-                    if result is not None:                    
-                        term = result.group(1)
-                        print(f"Extracted {term} from editorial note")
-                        return query_lc_name(term, subfield)
-    
-    return concept
+        print(f"Retrying {uri}")
+        time.sleep(3)
+        get_rdf(term, uri, prefLabel, subfield)
 
 #attempt to fix garbled Unicode characters
 def fix(s):
@@ -256,7 +268,7 @@ def main():
     
     parser = argparse.ArgumentParser()
     parser.add_argument("-c", "--ckey", help="Test output on single ckey (integer)")
-    parser.add_argument("-t", "--total", help="Specify number of records to process (test)")
+    #parser.add_argument("-t", "--total", help="Specify number of records to process (test)")
     args = parser.parse_args()
     
     with open('all unauthorized 651.csv', newline='', encoding="utf-8") as csvfile:
@@ -271,41 +283,23 @@ def main():
         else:
             id = ""
             
-            try:
-                int(args.total)
-                total = int(args.total)     
-                while count < total:
-                    print(f"{count + 1} of {total}")
-                    row = reader[count]
-                    #either resert or insert missing ckey from previous row
-                    if len(row["Catalog Id / Virgo link"]) > 0:
-                        id = row["Catalog Id / Virgo link"]
-                    else:
-                        row["Catalog Id / Virgo link"] = id
-                    
-                    new_row = parse_tag(row, subjects)
-                     
-                    #end for loop; append row into output list        
-                    output.append(new_row)
-                    #increase row count    
-                    count += 1           
-            except:
-                total = len(reader) 
-                while count < total:
-                    print(f"{count + 1} of {total}")
-                    row = reader[count]
-                    #either resert or insert missing ckey from previous row
-                    if len(row["Catalog Id / Virgo link"]) > 0:
-                        id = row["Catalog Id / Virgo link"]
-                    else:
-                        row["Catalog Id / Virgo link"] = id
-                    
-                    new_row = parse_tag(row, subjects)
-                     
-                    #end for loop; append row into output list        
-                    output.append(new_row)
-                    #increase row count    
-                    count += 1
+            total = len(reader) 
+            while count < total:
+                print(f"{count + 1} of {total}")
+                row = reader[count]
+                #either resert or insert missing ckey from previous row
+                if len(row["Catalog Id / Virgo link"]) > 0:
+                    id = row["Catalog Id / Virgo link"]
+                else:
+                    row["Catalog Id / Virgo link"] = id
+                
+                new_row = parse_tag(row, subjects)
+                 
+                #end for loop; append row into output list        
+                output.append(new_row)
+                #increase row count    
+                count += 1
+                
                 
     
     with open('new.csv', 'w', newline='', encoding="utf-8") as csvfile:
