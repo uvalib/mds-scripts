@@ -225,7 +225,7 @@ def parse_tag(row, subjects):
         term = term.replace("N. Y.", "N.Y.")
         
         #certain subfields are not looked up; only reinserted
-        if subfield == "1" or subfield == "2" or subfield == "6":
+        if subfield == "0" or subfield == "1" or subfield == "2" or subfield == "6":
             row[f"{subfield}_label"] = term
         else:
             #perform lookup for the term
@@ -303,7 +303,7 @@ def main():
                 
     
     with open('new.csv', 'w', newline='', encoding="utf-8") as csvfile:
-        fieldnames = ["Catalog Id / Virgo link", "Title Control No.", "Tag Number", "Ind1", "Ind2", "Tag value", "geo", "a_label", "a_uri", "b_label", "b_uri", "e_label", "e_uri", "g_label", "g_uri", "v_label", "v_uri", "x_label", "x_uri", "y_label", "y_uri", "z_label", "z_uri", "1_label", "2_label", "6_label"]
+        fieldnames = ["Catalog Id / Virgo link", "Title Control No.", "Tag Number", "Ind1", "Ind2", "Tag value", "geo", "a_label", "a_uri", "b_label", "b_uri", "e_label", "e_uri", "g_label", "g_uri", "v_label", "v_uri", "x_label", "x_uri", "y_label", "y_uri", "z_label", "z_uri", "0_label", "1_label", "2_label", "6_label"]
         writer = csv.DictWriter(csvfile, fieldnames=fieldnames)
         writer.writeheader()
         for row in output:
