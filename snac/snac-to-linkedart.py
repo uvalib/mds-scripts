@@ -1,23 +1,21 @@
 """
 Author: Ethan Gruber
-Date modified: September 2026
+Date modified: December 2026
 Function: Transform JSON from SNAC Cooperative into basic Linked Art JSON-LD 
 """
+import os, json, sys, re, argparse, requests
+from xml.etree import ElementTree as ET
 
-import os, json, sys, re, argparse
-import xml.etree.ElementTree as ET
-
-def load_rows(path):
-    with open(path, "r", encoding="utf-8") as f:
-        data = json.load(f)    
-    return data
-
-def process_json(data):    
+def process_snac_to_la(data):    
     entity = {
         "@context": "https://linked.art/ns/v1/linked-art.json"
         }
     
     names = {}
+    
+    #minor discrepency between downloadable JSON and API
+    if "constellation" in data:
+        data = data["constellation"]
     
     entity["id"] = data["ark"]
     
@@ -194,27 +192,54 @@ def process_json(data):
 			
     return entity
     
+def query_snac_api(id):
+    post_data = {"command": "read"}       
+    if re.search("^\\d+$", id):
+        post_data["constellationid"] = id
+    else:
+        post_data["arkid"] = id
+        
+    response = requests.post("https://api.snaccooperative.org", json=post_data)
+    
+    if response.status_code != 200:
+        return response.json()
+    
+    return process_snac_to_la(response.json())
+        
 
 def main():
     parser = argparse.ArgumentParser(
         description="Convert JSON from SNAC into Linked Art JSON-LD"
     )
-    parser.add_argument("json_file", help="Path to the JSON source file")
-    parser.add_argument("-o", "--output", default="out.json", help="Output filename")
+    parser.add_argument("--file", help="Path to the JSON source file")
+    parser.add_argument("--uri", help="SNAC URI")
+    parser.add_argument("-o", "--output", help="Output filename")
     
     args = parser.parse_args()
-
-    data = load_rows(args.json_file)
-    if not data:
-        sys.exit("Error: input JSON contained no rows.")
+    
+    if args.file is None and args.uri is None:
+        sys.exit("No file or URI provided.")
+    
+    #begin SNAC to Linked Art JSON processing
+    if args.file is not None:
+        with open(args.file, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        if not data:
+            sys.exit("Error: input JSON contained no rows.")
+            
+        output = process_snac_to_la(data)
+    else:         
+        id = args.uri.split("/")[-1]        
         
-    result = process_json(data)
+        output = query_snac_api(id)
     
-    print(f"Writing {args.output}")
-    with open(args.output, 'w') as f:
-        json.dump(result, f, indent=4)
-    
-    #print(result)
+    #write JSON file or print
+    if args.output is not None:    
+        print(f"Writing {args.output}")
+        with open(args.output, 'w') as f:
+            json.dump(output, f, indent=4)
+    else:
+        print(json.dumps(output, indent=4))
 
 if __name__ == "__main__":
     main()

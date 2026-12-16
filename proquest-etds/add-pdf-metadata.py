@@ -10,7 +10,7 @@ from exiftool import ExifTool, ExifToolHelper
 
 def main():    
     count = 0
-    with open('ProQuest-UVA-DAAP-Delivery-1-2026-INDEX.csv', 'r', encoding="utf-8") as file:
+    with open('ProQuest-UVA-DAAP-Delivery-2-2026.csv', 'r', encoding="utf-8") as file:
         reader = csv.DictReader(file)
         for row in reader:
             pdf = "FullTextPdfs/" + row["PUB NUMBER"] + ".pdf"
