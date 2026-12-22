@@ -72,6 +72,8 @@ Requirements:
     pip install anthropic --break-system-packages
     
     pip install pymarc
+    
+    pip install 'openai[bedrock]'
 
     An Anthropic API key must be available either via the AWS_BEARER_TOKEN_BEDROCK
     environment variable or the --api-key flag.
@@ -98,6 +100,7 @@ except ImportError:
     )
 
 DEFAULT_MODEL = "anthropic.claude-sonnet-5"
+DEFAULT_REGION = "us-east-2"
 
 PAGE_SYSTEM_PROMPT = """\
 You are a bibliographic cataloging assistant. You will be shown photographs \
@@ -224,7 +227,7 @@ LANGUAGE_NAMES = {
 def encode_image(path):
     """Read an image file and return (media_type, base64_data)."""
     media_type, _ = mimetypes.guess_type(path)
-    if media_type not in ("image/jpeg", "image/png", "image/gif", "image/webp"):
+    if media_type not in ("image/jpeg", "image/png", "image/gif", "image/webp", "image/heic"):
         # Fall back to jpeg if we can't detect a supported type; Claude will
         # reject truly unsupported formats.
         media_type = media_type or "image/jpeg"

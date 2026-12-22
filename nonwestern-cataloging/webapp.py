@@ -18,7 +18,7 @@ import extract_book_metadata, json_to_marc, marc_from_image
 #import 
 DEFAULT_MODEL = "anthropic.claude-sonnet-5"
 AGENCY_CODE = "ViU"
-ALLOWED_EXTENSIONS = {'jpg', 'jpeg', 'heic'}
+ALLOWED_EXTENSIONS = {'jpg', 'jpeg', 'heic', 'webp'}
 UPLOAD_FOLDER = "uploads"
 DOWNLOAD_FOLDER = "downloads"
 api_key = os.environ.get("AWS_BEARER_TOKEN_BEDROCK")

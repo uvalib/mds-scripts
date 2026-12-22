@@ -126,11 +126,12 @@ def get_image_bytes_and_format(file_path: str):
         ".jpeg": "jpeg",
         ".png": "png",
         ".webp": "webp",
-        ".gif": "gif"
+        ".gif": "gif",
+        ".heic": "heic"
     }
     
     if ext not in format_map:
-        raise ValueError(f"Unsupported image extension '{ext}'. Use PNG, JPEG, WEBP, or GIF.")
+        raise ValueError(f"Unsupported image extension '{ext}'. Use PNG, JPEG, WEBP, HEIC, or GIF.")
     
     with open(file_path, "rb") as image_file:
         return image_file.read(), format_map[ext]
@@ -183,7 +184,7 @@ def call_claude(image_path: Path, model: str, api_key: str) -> dict:
 
 
 #pass images to Boto3 Bedrock runtime for given LLM model to receive JSON
-def extract_marc_json(image_path: str, model_id: str = "mistral.ministral-3-14b-instruct") -> str:
+def extract_marc_json(image_path: str, model_id: str = DEFAULT_MODEL) -> str:
     
     # Initialize the Bedrock Runtime client
     client = boto3.client("bedrock-runtime", region_name='us-east-1')
