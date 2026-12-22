@@ -24,13 +24,11 @@ printout path below is written from scratch to fill that role.
 WHICH LLM GETS QUERIED: THE --model ARGUMENT
 -----------------------------------------------------------------------
 --model is REQUIRED and its value determines which API is used:
-    - A model ID starting with "claude"  -> the Anthropic Claude API
-        e.g. --model claude-sonnet-5
+    - A model ID starting with "anthropic."  -> the Anthropic model on Amazon 
+        Bedrockm e.g. --model anthropic.claude-sonnet-5
     - A model ID starting with "openai." -> an OpenAI model on Amazon
       Bedrock, queried through the OpenAI Python SDK's Bedrock provider
         e.g. --model openai.gpt-5.6-terra
-You can override this inference with --provider {anthropic,bedrock} if
-you're using a model ID that doesn't match either prefix.
 
 -----------------------------------------------------------------------
 WHAT GETS EXTRACTED: THE --source ARGUMENT (required)
@@ -61,7 +59,7 @@ OUTPUT
 Always writes both:
     - a MARC21 binary record (--marc-out, default record.mrc)
     - a human-readable MARC tag-view text dump (--text-out, default
-      record.txt)
+      record.mrk)
 and optionally the raw intermediate JSON the model returned (--json-out),
 useful for debugging or re-running the MARC-building step without
 calling the model again.
@@ -73,7 +71,7 @@ builds a small multi-record batch file one book/printout at a time).
 -----------------------------------------------------------------------
 REQUIREMENTS
 -----------------------------------------------------------------------
-    pip install anthropic pymarc            # for --model claude...
+    pip install 'anthropic[bedrock]' pymarc            # for --model claude...
     pip install 'openai[bedrock]' pymarc     # for --model openai....
 
 -----------------------------------------------------------------------
@@ -89,11 +87,11 @@ EXAMPLES
 
     # A single photo of a printed MARC tag-view dump / catalog card
     python3 marc_extract.py --source printout --model claude-sonnet-5 \\
-        catalog_card.jpg --marc-out card.mrc --text-out card.txt
+        catalog_card.jpg --marc-out card.mrc --text-out card.mrk
 
     # Append a second book's record onto an existing batch file
     python3 marc_extract.py --source page --model claude-sonnet-5 \\
-        book2_p1.jpg book2_p2.jpg --append -o library.mrc --text-out library.txt
+        book2_p1.jpg book2_p2.jpg --append -o library.mrc --text-out library.mrk
 """
 
 import argparse
@@ -112,16 +110,13 @@ from datetime import datetime, timezone
 # package installed)
 # ==========================================================================
 
-def _import_anthropic():
-    try:
-        import anthropic
-        return anthropic
-    except ImportError:
-        sys.exit(
-            "The 'anthropic' package is required for Claude models. Install it with:\n"
-            "    pip install anthropic"
-        )
-
+try:
+    from anthropic import AnthropicBedrockMantle
+except ImportError:
+    sys.exit(
+    "The 'anthropic' package is required. Install it with:\n"
+    "    pip install -U \"anthropic[bedrock]\""
+    )
 
 def _import_bedrock_openai():
     try:
@@ -155,7 +150,7 @@ def norm(s):
 def encode_image(path):
     """Read an image file and return (media_type, base64_data)."""
     media_type, _ = mimetypes.guess_type(path)
-    if media_type not in ("image/jpeg", "image/png", "image/gif", "image/webp"):
+    if media_type not in ("image/jpeg", "image/png", "image/gif", "image/webp", "image/heic"):
         media_type = media_type or "image/jpeg"
     with open(path, "rb") as f:
         data = base64.standard_b64encode(f.read()).decode("utf-8")
@@ -383,27 +378,27 @@ PRINTOUT_SCHEMA = {
 def infer_provider(model, explicit_provider):
     if explicit_provider:
         return explicit_provider
-    if model.startswith("claude"):
+    if model.startswith("anthropic."):
         return "anthropic"
     if model.startswith("openai."):
         return "bedrock"
     sys.exit(
         f"Error: could not infer the provider from --model '{model}'. "
-        "Model IDs starting with 'claude' use the Anthropic API; model IDs "
+        "Model IDs starting with 'anthropic.' use the Anthropic API; model IDs "
         "starting with 'openai.' use an OpenAI model on Amazon Bedrock. "
-        "Use --provider {anthropic,bedrock} to specify explicitly."
     )
 
 
 def call_anthropic(args, image_paths, system_prompt, user_prompt):
-    anthropic = _import_anthropic()
-    api_key = args.api_key or os.environ.get("ANTHROPIC_API_KEY")
+    #anthropic = _import_anthropic()
+    api_key = args.api_key or os.environ.get("AWS_BEARER_TOKEN_BEDROCK")
     if not api_key:
         sys.exit(
             "Error: no API key found for the Anthropic API. Set the "
-            "ANTHROPIC_API_KEY environment variable or pass --api-key."
+            "AWS_BEARER_TOKEN_BEDROCK environment variable or pass --api_key."
         )
-    client = anthropic.Anthropic(api_key=api_key)
+        
+    client = AnthropicBedrockMantle(aws_region="us-east-1")
 
     content = []
     for path in image_paths:
@@ -432,8 +427,8 @@ def call_bedrock_openai(args, image_paths, system_prompt, user_prompt, json_sche
     kwargs = {"region": args.region, "endpoint": args.endpoint}
     if args.profile:
         kwargs["profile"] = args.profile
-    if args.bedrock_api_key:
-        kwargs["api_key"] = args.bedrock_api_key
+    if args.api_key:
+        kwargs["api_key"] = args.api_key or os.environ.get("AWS_BEARER_TOKEN_BEDROCK")
     if args.access_key_id:
         kwargs["access_key_id"] = args.access_key_id
         kwargs["secret_access_key"] = args.secret_access_key
@@ -904,24 +899,23 @@ def build_record_from_printout(data, Record, Field, Subfield):
 # Output helpers
 # ==========================================================================
 
-def write_marc_outputs(record, marc_out, text_out, append):
-    marc_exists = os.path.isfile(marc_out)
+def write_marc_outputs(record, out_prefix, append):
+    
+    #write MARC binary
+    marc_exists = os.path.isfile(out_prefix + ".mrc")
     mode = "ab" if append and marc_exists else "wb"
-    with open(marc_out, mode) as f:
+    with open(out_prefix + ".mrc", mode) as f:
         f.write(record.as_marc())
-    print(f"Wrote MARC21 record to {marc_out}{' (appended)' if mode == 'ab' else ''}", file=sys.stderr)
+    print(f"Wrote MARC21 record to {out_prefix}.mrc{' (appended)' if mode == 'ab' else ''}", file=sys.stderr)
 
-    if text_out:
-        text_exists = os.path.isfile(text_out)
-        mode = "a" if append and text_exists else "w"
-        with open(text_out, mode, encoding="utf-8") as f:
-            if mode == "a":
-                f.write("\n")
-            f.write(str(record))
-        print(f"Wrote MARC tag-view text to {text_out}{' (appended)' if mode == 'a' else ''}", file=sys.stderr)
-    else:
-        print(str(record), file=sys.stderr)
-
+    #write MRK text
+    text_exists = os.path.isfile(out_prefix + ".mrk")
+    mode = "a" if append and text_exists else "w"
+    with open(out_prefix + ".mrk", mode, encoding="utf-8") as f:
+        if mode == "a":
+            f.write("\n")
+        f.write(str(record))
+    print(f"Wrote MARC tag-view text to {out_prefix}.mrk{' (appended)' if mode == 'a' else ''}", file=sys.stderr)
 
 # ==========================================================================
 # CLI
@@ -950,9 +944,9 @@ def main():
     )
     parser.add_argument(
         "--model",
-        required=True,
-        help="Model ID to query. A model ID starting with 'claude' (e.g. claude-sonnet-5) "
-             "queries the Anthropic API; a model ID starting with 'openai.' "
+        default="anthropic.claude-sonnet-5",
+        help="Model ID to query. A model ID starting with 'anthropic' (e.g. anthropic.claude-sonnet-5) "
+             "queries the Anthropic model on Amazon Bedrock; a model ID starting with 'openai.' "
              "(e.g. openai.gpt-5.6-terra) queries that OpenAI model on Amazon Bedrock. "
              "Use --provider to override this inference.",
     )
@@ -964,24 +958,20 @@ def main():
     )
 
     # Output
-    parser.add_argument("-o", "--marc-out", default="record.mrc", help="Output MARC21 binary file path (default: record.mrc)")
-    parser.add_argument("--text-out", default="record.txt", help="Output human-readable MARC tag-view text file path (default: record.txt)")
+    parser.add_argument("-o", "--out-prefix", dest="out_prefix", default="record", help="Output MARC21 binary file path (default: record.mrc)")
     parser.add_argument("--json-out", default=None, help="Optional path to also save the raw JSON the model returned")
-    parser.add_argument("--append", action="store_true", help="Append this record onto existing --marc-out/--text-out files instead of overwriting them")
+    parser.add_argument("--append", action="store_true", help="Append this record onto existing --out-prefix files instead of overwriting them")
 
     # --source page specific (MARC-building options; ignored for --source printout)
     parser.add_argument("--orig-lang", default="ara", help="[page] MARC language code of the original text (default: ara)")
     parser.add_argument("--country", default=None, help="[page] Override the MARC country code (e.g. 'jo ' for Jordan); auto-guessed from place of publication if omitted")
-    parser.add_argument("--agency", default="XX-LclLib", help="[page] MARC organization code for the cataloging agency (040 $a/$c)")
-
-    # Anthropic-specific
-    parser.add_argument("--api-key", default=None, help="[claude models] Anthropic API key (defaults to the ANTHROPIC_API_KEY environment variable)")
+    parser.add_argument("--agency", default="XX-LclLib", help="[page] MARC organization code for the cataloging agency (040 $a/$c)")    
 
     # Bedrock-specific
+    parser.add_argument("--api_key", default=None, help="AWS Bedrock API key (defaults to the AWS_BEARER_TOKEN_BEDROCK environment variable)")
     parser.add_argument("--region", default="us-east-2", help="[openai.* models] AWS Region hosting the model (default: us-east-2)")
     parser.add_argument("--endpoint", choices=["mantle", "runtime"], default="mantle", help="[openai.* models] Bedrock OpenAI-compatible endpoint (default: mantle)")
     parser.add_argument("--aws-profile", dest="profile", default=None, help="[openai.* models] Named AWS CLI profile (default: standard AWS credential chain)")
-    parser.add_argument("--bedrock-api-key", dest="bedrock_api_key", default=None, help="[openai.* models] A Bedrock API key (bearer token); or set AWS_BEARER_TOKEN_BEDROCK")
     parser.add_argument("--aws-access-key-id", dest="access_key_id", default=None, help="[openai.* models] Static AWS access key ID (pair with --aws-secret-access-key)")
     parser.add_argument("--aws-secret-access-key", dest="secret_access_key", default=None, help="[openai.* models] Static AWS secret access key")
     parser.add_argument("--aws-session-token", dest="session_token", default=None, help="[openai.* models] Optional AWS session token for temporary/STS credentials")
@@ -1021,6 +1011,7 @@ def main():
             args, args.images, PRINTOUT_SYSTEM_PROMPT, PRINTOUT_USER_PROMPT,
             PRINTOUT_SCHEMA, "marc_transcription",
         )
+        
         parsed = parse_json_object(raw_text, "fields")
         if not parsed.get("fields"):
             sys.exit("Error: no MARC fields were transcribed from the image.")
@@ -1032,7 +1023,7 @@ def main():
 
         record = build_record_from_printout(parsed, Record, Field, Subfield)
 
-    write_marc_outputs(record, args.marc_out, args.text_out, args.append)
+    write_marc_outputs(record, args.out_prefix, args.append)
 
 
 if __name__ == "__main__":
