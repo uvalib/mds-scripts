@@ -73,6 +73,7 @@ REQUIREMENTS
 -----------------------------------------------------------------------
     pip install 'anthropic[bedrock]' pymarc            # for --model claude...
     pip install 'openai[bedrock]' pymarc     # for --model openai....
+    pip install Wand    # imagemagick for resizing and converting to jpeg
 
 -----------------------------------------------------------------------
 EXAMPLES
@@ -102,6 +103,8 @@ import mimetypes
 import os
 import re
 import sys
+from pathlib import Path
+from wand.image import Image
 from datetime import datetime, timezone
 
 
@@ -148,9 +151,13 @@ def norm(s):
 
 
 def encode_image(path):
-    """Read an image file and return (media_type, base64_data)."""
-    media_type, _ = mimetypes.guess_type(path)
-    if media_type not in ("image/jpeg", "image/png", "image/gif", "image/webp", "image/heic"):
+    """Read an image file and return (media_type, base64_data)."""    
+    
+    with Image(filename=path) as img:        
+        path = resize_image(path, img)
+
+    media_type, _ = mimetypes.guess_type(path)    
+    if media_type not in ("image/jpeg", "image/png", "image/gif", "image/webp"):
         media_type = media_type or "image/jpeg"
     with open(path, "rb") as f:
         data = base64.standard_b64encode(f.read()).decode("utf-8")
@@ -166,6 +173,17 @@ def strip_code_fences(text):
         cleaned = cleaned.strip()
     return cleaned
 
+#use imagemagick to resize and convert images to jpeg (heic is not supported by Claude)
+def resize_image(path, img):
+    print("Resizing and converting", path)
+    
+    new_path = path.replace(Path(path).name, Path(path).stem + ".jpg")
+    
+    img.transform(resize='1600x1600>')
+    img.format = 'jpeg'
+    img.save(filename=new_path)     
+    
+    return new_path
 
 # ==========================================================================
 # Prompts and JSON schemas for each --source mode
