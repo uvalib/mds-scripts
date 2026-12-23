@@ -375,9 +375,7 @@ PRINTOUT_SCHEMA = {
 # LLM backends
 # ==========================================================================
 
-def infer_provider(model, explicit_provider):
-    if explicit_provider:
-        return explicit_provider
+def infer_provider(model):
     if model.startswith("anthropic."):
         return "anthropic"
     if model.startswith("openai."):
@@ -394,7 +392,7 @@ def call_anthropic(args, image_paths, system_prompt, user_prompt):
     api_key = args.api_key or os.environ.get("AWS_BEARER_TOKEN_BEDROCK")
     if not api_key:
         sys.exit(
-            "Error: no API key found for the Anthropic API. Set the "
+            "Error: no API key found for the Bedrock API. Set the "
             "AWS_BEARER_TOKEN_BEDROCK environment variable or pass --api_key."
         )
         
@@ -413,7 +411,7 @@ def call_anthropic(args, image_paths, system_prompt, user_prompt):
 
     response = client.messages.create(
         model=args.model,
-        max_tokens=4096,
+        max_tokens=9600,
         system=system_prompt,
         messages=[{"role": "user", "content": content}],
     )
@@ -474,9 +472,9 @@ def call_bedrock_openai(args, image_paths, system_prompt, user_prompt, json_sche
 
 
 def query_model(args, image_paths, system_prompt, user_prompt, json_schema, schema_name):
-    provider = infer_provider(args.model, args.provider)
+    provider = infer_provider(args.model)
     print(f"Sending {len(image_paths)} image(s) to {args.model} via "
-          f"{'the Anthropic API' if provider == 'anthropic' else 'Amazon Bedrock (' + args.region + ')'}...",
+          f"Amazon Bedrock ({args.region})...",
           file=sys.stderr)
 
     if provider == "anthropic":
